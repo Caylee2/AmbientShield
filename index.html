@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AmbientShield - 스마트 소음 반응형 백색소음 믹서</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #0f172a;
+            color: #f8fafc;
+            user-select: none;
+        }
+        /* 커스텀 슬라이더 스타일 */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            background: #38bdf8;
+            cursor: pointer;
+            margin-top: -6px;
+            box-shadow: 0 0 10px rgba(56, 189, 248, 0.5);
+            transition: transform 0.1s;
+        }
+        input[type=range]::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 4px;
+            cursor: pointer;
+            background: #334155;
+            border-radius: 2px;
+        }
+        .sound-card.selected {
+            border-color: #38bdf8;
+            background-color: rgba(56, 189, 248, 0.12);
+        }
+        /* 상태에 따른 글로우 애니메이션 */
+        .shield-active-glow {
+            box-shadow: 0 0 30px rgba(251, 191, 36, 0.25);
+            border-color: rgba(251, 191, 36, 0.6) !important;
+        }
+        .shield-calm-glow {
+            box-shadow: 0 0 25px rgba(56, 189, 248, 0.15);
+            border-color: rgba(56, 189, 248, 0.4) !important;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-between p-4 md:p-6">
+
+    <!-- 상단 헤더 & 프라이버시 배지 -->
+    <header class="w-full max-w-2xl flex flex-col sm:flex-row items-center justify-between gap-3 pb-4 border-b border-slate-800">
+        <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-500/30 flex items-center justify-center text-sky-400">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path></svg>
+            </div>
+            <div>
+                <h1 class="text-lg font-bold tracking-tight text-white">AmbientShield</h1>
+                <p class="text-[11px] text-slate-400">주변 소음 자동 방어 백색소음기</p>
+            </div>
+        </div>
+
+        <!-- 프라이버시 안심 배지 -->
+        <div class="flex items-center gap-2 bg-emerald-950/70 border border-emerald-500/30 px-3 py-1 rounded-full">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span class="text-[11px] font-medium text-emerald-300">Local Processing Only (서버 전송 없음)</span>
+        </div>
+    </header>
+
+    <!-- 메인 1차원 직관형 컨트롤러 (중앙 집중 단일 컬럼) -->
+    <main class="w-full max-w-2xl my-6 flex flex-col gap-5">
+        
+        <!-- 1단계: 현재 작동 상태 한눈에 보기 카드 -->
+        <section id="main-status-card" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 transition-all duration-300 shadow-xl">
+            
+            <!-- 명확한 상태 안내 배너 -->
+            <div class="flex flex-col items-center text-center mb-6">
+                <div id="state-pill" class="px-3.5 py-1 rounded-full text-xs font-bold bg-slate-800 text-slate-400 mb-3 transition-colors">
+                    ⏸️ 대기 중 (버튼을 눌러 시작하세요)
+                </div>
+                <h2 id="state-headline" class="text-xl sm:text-2xl font-bold text-white transition-all">
+                    지금은 소음 감지가 꺼져 있습니다
+                </h2>
+                <p id="state-subtext" class="text-xs text-slate-400 mt-1.5">
+                    시작하면 마이크가 주변 소음 크기만 0.1초마다 측정해 빗소리 볼륨을 자동 조절합니다.
+                </p>
+            </div>
+
+            <!-- 일차원 직관형 게이지: 내 주변 소음 vs 기준선 -->
+            <div class="bg-slate-950 p-4 rounded-xl border border-slate-800/90 mb-5">
+                <div class="flex justify-between items-end text-xs mb-2">
+                    <span class="text-slate-400 font-medium">현재 주변 소음 크기</span>
+                    <span id="db-status-text" class="font-bold text-slate-500">측정 전</span>
+                </div>
+                
+                <!-- 게이지 바 + 기준선 마커 -->
+                <div class="relative w-full h-5 bg-slate-800 rounded-lg overflow-hidden">
+                    <!-- 실시간 소음 바 -->
+                    <div id="db-bar" class="h-full bg-sky-400 transition-all duration-75" style="width: 0%"></div>
+                    <!-- 기준선 (이 선을 넘으면 볼륨이 커짐) -->
+                    <div id="threshold-marker" class="absolute top-0 bottom-0 w-0.5 bg-rose-500 z-10 shadow-[0_0_8px_#f43f5e]" style="left: 28%"></div>
+                </div>
+                
+                <div class="flex justify-between text-[11px] text-slate-500 mt-1.5">
+                    <span>조용함</span>
+                    <span class="text-rose-400 font-medium">▲ 빨간 선을 넘으면 볼륨 자동 UP!</span>
+                    <span>시끄러움</span>
+                </div>
+            </div>
+
+            <!-- 현재 출력 중인 실제 볼륨 시각화 -->
+            <div class="flex items-center justify-between bg-slate-950/60 px-4 py-3 rounded-xl border border-slate-800/60 mb-6">
+                <div class="flex items-center gap-2.5">
+                    <span class="text-lg">🔊</span>
+                    <div>
+                        <div class="text-xs font-semibold text-slate-200">현재 내 귀에 들리는 볼륨</div>
+                        <div class="text-[11px] text-slate-400">기본 볼륨에서 소음에 따라 자동 증폭됩니다</div>
+                    </div>
+                </div>
+                <div class="text-right">
+                    <span id="current-vol-display" class="text-xl font-extrabold text-sky-400">35%</span>
+                    <span id="boost-badge" class="hidden ml-1.5 text-[11px] font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300">방어 중!</span>
+                </div>
+            </div>
+
+            <!-- 거대한 시작 / 중지 버튼 -->
+            <button id="toggle-btn" class="w-full py-4 px-6 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-base transition-all shadow-lg shadow-sky-500/20 flex items-center justify-center gap-2.5 cursor-pointer">
+                <svg id="play-icon" class="w-6 h-6" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd"></path></svg>
+                <span id="toggle-text">소음 방어 시작하기</span>
+            </button>
+        </section>
+
+        <!-- 2단계: 내 사운드 조합 & 초간단 설정 -->
+        <section class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-6">
+            
+            <!-- 선택된 사운드 믹서 -->
+            <div>
+                <div class="flex items-center justify-between mb-3">
+                    <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                        🎧 내가 고른 사운드 조합
+                    </h3>
+                    <button id="open-modal-btn" class="text-xs bg-slate-800 hover:bg-slate-700 text-sky-400 px-3 py-1.5 rounded-lg font-medium transition cursor-pointer">
+                        + 사운드 바꾸기 (14종)
+                    </button>
+                </div>
+
+                <div id="active-mixers" class="space-y-3">
+                    <!-- 자바스크립트로 동적 생성됨 -->
+                </div>
+            </div>
+
+            <hr class="border-slate-800">
+
+            <!-- 2가지 핵심 슬라이더만 남김 -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <!-- 민감도 (빨간 기준선 위치 이동) -->
+                <div>
+                    <div class="flex justify-between text-xs mb-2">
+                        <span class="text-slate-300 font-semibold">반응 기준선 (민감도)</span>
+                        <span id="sensitivity-label" class="text-rose-400 font-bold">타자/대화 반응</span>
+                    </div>
+                    <input type="range" id="sensitivity-slider" min="10" max="75" value="28" class="w-full">
+                    <p class="text-[11px] text-slate-500 mt-1">왼쪽으로 갈수록 작은 소리에도 예민하게 반응합니다.</p>
+                </div>
+
+                <!-- 평상시 기본 볼륨 -->
+                <div>
+                    <div class="flex justify-between text-xs mb-2">
+                        <span class="text-slate-300 font-semibold">평상시 기본 볼륨</span>
+                        <span id="master-vol-label" class="text-sky-400 font-bold">35%</span>
+                    </div>
+                    <input type="range" id="master-vol-slider" min="10" max="80" value="35" class="w-full">
+                    <p class="text-[11px] text-slate-500 mt-1">주변이 조용할 때 유지되는 편안한 볼륨입니다.</p>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- 하단 프라이버시 푸터 -->
+    <footer class="w-full max-w-2xl text-center text-[11px] text-slate-500 pt-3">
+        🔒 마이크 소리는 녹음되거나 외부로 전송되지 않으며, 브라우저 메모리에서 0.1초 분석 후 즉시 폐기됩니다.
+    </footer>
+
+    <!-- 사운드 선택 모달 (14가지 확장 옵션 + 미리듣기 지원) -->
+    <div id="onboarding-modal" class="fixed inset-0 bg-slate-950/90 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full p-6 shadow-2xl flex flex-col max-h-[90vh]">
+            <div class="mb-4 flex items-start justify-between">
+                <div>
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-sky-400 bg-sky-500/10 px-2.5 py-1 rounded-md">14 Ambient Sounds</span>
+                    <h2 class="text-xl font-bold text-white mt-2">원하는 백색소음을 최대 3개까지 고르세요</h2>
+                    <p class="text-xs text-slate-400 mt-1">
+                        카드를 클릭해 선택하고, 스피커 아이콘을 누르면 소리를 미리 들어볼 수 있습니다.
+                    </p>
+                </div>
+            </div>
+
+            <!-- 14가지 사운드 선택 그리드 -->
+            <div id="sound-options-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-4 overflow-y-auto pr-1 flex-1">
+                <!-- JS로 렌더링됨 -->
+            </div>
+
+            <!-- 상황별 추천 조합 (프리셋 콤비네이션) 섹션 -->
+            <div class="mb-5 pt-3 border-t border-slate-800">
+                <div class="text-xs font-semibold text-slate-300 mb-2">💡 한 번에 세팅하는 추천 조합 프리셋</div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    <button type="button" class="preset-combo-btn text-left p-2 rounded-xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 transition cursor-pointer" data-combo="study">
+                        <div class="text-xs font-bold text-sky-400">📖 집중 공부 & 코딩</div>
+                        <div class="text-[10px] text-slate-400 truncate mt-0.5">빗소리 + 화이트 + 도서관</div>
+                    </button>
+                    <button type="button" class="preset-combo-btn text-left p-2 rounded-xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 transition cursor-pointer" data-combo="baby">
+                        <div class="text-xs font-bold text-amber-400">👶 아기 수면 & 꿀잠</div>
+                        <div class="text-[10px] text-slate-400 truncate mt-0.5">핑크 + 브라운 + 밤바다</div>
+                    </button>
+                    <button type="button" class="preset-combo-btn text-left p-2 rounded-xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 transition cursor-pointer" data-combo="cafe">
+                        <div class="text-xs font-bold text-emerald-400">☕ 심야 카페 작업</div>
+                        <div class="text-[10px] text-slate-400 truncate mt-0.5">심야 카페 + 빗소리 + 장작</div>
+                    </button>
+                    <button type="button" class="preset-combo-btn text-left p-2 rounded-xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 transition cursor-pointer" data-combo="train">
+                        <div class="text-xs font-bold text-purple-400">🚆 장거리 이동 휴식</div>
+                        <div class="text-[10px] text-slate-400 truncate mt-0.5">기차 궤도 + 비행기 기내</div>
+                    </button>
+                    <button type="button" class="preset-combo-btn text-left p-2 rounded-xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 transition cursor-pointer" data-combo="forest">
+                        <div class="text-xs font-bold text-teal-400">🌲 새벽 숲속 명상</div>
+                        <div class="text-[10px] text-slate-400 truncate mt-0.5">숲속 바람 + 시냇물 + 핑크</div>
+                    </button>
+                    <button type="button" class="preset-combo-btn text-left p-2 rounded-xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 transition cursor-pointer" data-combo="heavy">
+                        <div class="text-xs font-bold text-rose-400">⛈️ 강력한 소음 차단</div>
+                        <div class="text-[10px] text-slate-400 truncate mt-0.5">폭우 + 화이트 + 선풍기음</div>
+                    </button>
+                </div>
+            </div>
+
+            <div class="flex items-center justify-between pt-4 border-t border-slate-800">
+                <span id="selection-count" class="text-xs font-semibold text-slate-300">선택됨: 2 / 3개</span>
+                <button id="save-preferences-btn" class="px-6 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm transition cursor-pointer">
+                    이 조합으로 저장하기
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 토스트 알림 -->
+    <div id="toast-msg" class="fixed bottom-6 right-6 bg-slate-800 border border-slate-700 text-white text-xs px-4 py-3 rounded-xl shadow-lg transform translate-y-20 opacity-0 transition-all duration-300 z-50">
+        알림 메시지
+    </div>
+
+    <script>
+        /**
+         * AmbientShield Core Engine v2
+         * - 14종의 다채로운 실시간 오디오 합성 프리셋
+         * - 직관적인 1차원 상태 피드백 (조용함 vs 소음 방어 작동 중)
+         */
+
+        // 1. 14가지 확장된 백색소음/환경음 프리셋
+        const SOUND_PRESETS = [
+            { id: 'rain', name: '창밖의 부드러운 빗소리', icon: '🌧️', desc: '차분하게 내리는 빗줄기', type: 'pink', filterFreq: 850, defaultVol: 0.7 },
+            { id: 'heavy_rain', name: '폭우와 천둥 빗소리', icon: '⛈️', desc: '강력하게 주변 소음을 덮는 굵은 빗소리', type: 'brown', filterFreq: 950, lfo: true, lfoFreq: 0.08, defaultVol: 0.75 },
+            { id: 'brown', name: '깊은 우주 브라운 노이즈', icon: '🌌', desc: '저음역대 중심의 묵직한 안정감', type: 'brown', filterFreq: 320, defaultVol: 0.65 },
+            { id: 'pink', name: '포근한 핑크 노이즈', icon: '🌸', desc: '사람 귀에 가장 편안한 자연 주파수', type: 'pink', filterFreq: 600, defaultVol: 0.6 },
+            { id: 'white', name: '순수 화이트 노이즈', icon: '📻', desc: '날카로운 키보드 타자 소리 완벽 차단', type: 'white', filterFreq: 2400, defaultVol: 0.45 },
+            { id: 'cafe', name: '아늑한 심야 카페', icon: '☕', desc: '잔잔한 공간감과 백색 소음', type: 'pink', filterFreq: 1450, defaultVol: 0.55 },
+            { id: 'library', name: '조용한 도서관 백색음', icon: '📚', desc: '공기청정기처럼 은은한 실내 배경음', type: 'brown', filterFreq: 420, defaultVol: 0.5 },
+            { id: 'forest', name: '새벽 숲속 바람 소리', icon: '🌲', desc: '나뭇잎이 스치는 시원한 바람', type: 'white', filterFreq: 550, lfo: true, lfoFreq: 0.15, defaultVol: 0.55 },
+            { id: 'stream', name: '산골짜기 시냇물', icon: '🏞️', desc: '졸졸 흐르는 맑은 물소리', type: 'pink', filterFreq: 1800, lfo: true, lfoFreq: 0.25, defaultVol: 0.6 },
+            { id: 'waves', name: '밤바다 잔잔한 파도', icon: '🌊', desc: '일정한 주기로 밀려오는 파도 소리', type: 'brown', filterFreq: 480, lfo: true, lfoFreq: 0.12, defaultVol: 0.65 },
+            { id: 'fire', name: '타닥타닥 캠프파이어', icon: '🔥', desc: '따뜻하고 포근한 장작 타는 소리', type: 'crackle', filterFreq: 1250, defaultVol: 0.6 },
+            { id: 'train', name: '밤기차 궤도 진동음', icon: '🚆', desc: '규칙적이고 낮은 저주파 울림', type: 'brown', filterFreq: 200, defaultVol: 0.65 },
+            { id: 'airplane', name: '비행기 기내 백색음', icon: '✈️', desc: '장거리 비행기의 안정적인 엔진 배경음', type: 'brown', filterFreq: 280, defaultVol: 0.6 },
+            { id: 'fan', name: '여름밤 선풍기 회전음', icon: '🌀', desc: '일정하게 돌아가는 부드러운 바람 소리', type: 'pink', filterFreq: 400, defaultVol: 0.55 }
+        ];
+
+        // 상태 관리 변수
+        let audioCtx = null;
+        let isRunning = false;
+        let micStream = null;
+        let analyser = null;
+        let masterGain = null;
+        let activeSoundNodes = {};
+        let previewNode = null; // 모달 미리듣기용 노드
+        let animationFrameId = null;
+
+        // 사용자 설정
+        let selectedSoundIds = JSON.parse(localStorage.getItem('ambient_selected_sounds')) || ['rain', 'brown'];
+        let soundVolumes = JSON.parse(localStorage.getItem('ambient_sound_volumes')) || { rain: 0.7, brown: 0.6 };
+        let hasVisited = localStorage.getItem('ambient_has_visited') === 'true';
+
+        // 소음 감지 파라미터
+        let thresholdDb = 28;
+        let baseMasterVolume = 0.35;
+        let currentDynamicVolume = 0.35;
+
+        // DOM 요소
+        const modal = document.getElementById('onboarding-modal');
+        const soundGrid = document.getElementById('sound-options-grid');
+        const selectionCountText = document.getElementById('selection-count');
+        const activeMixersContainer = document.getElementById('active-mixers');
+        const toggleBtn = document.getElementById('toggle-btn');
+        const toggleText = document.getElementById('toggle-text');
+        const mainStatusCard = document.getElementById('main-status-card');
+        const statePill = document.getElementById('state-pill');
+        const stateHeadline = document.getElementById('state-headline');
+        const stateSubtext = document.getElementById('state-subtext');
+        const dbStatusText = document.getElementById('db-status-text');
+        const dbBarEl = document.getElementById('db-bar');
+        const thresholdMarker = document.getElementById('threshold-marker');
+        const currentVolDisplay = document.getElementById('current-vol-display');
+        const boostBadge = document.getElementById('boost-badge');
+        const sensitivitySlider = document.getElementById('sensitivity-slider');
+        const sensitivityLabel = document.getElementById('sensitivity-label');
+        const masterVolSlider = document.getElementById('master-vol-slider');
+        const masterVolLabel = document.getElementById('master-vol-label');
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast-msg');
+            toast.textContent = msg;
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3000);
+        }
+
+        function initUI() {
+            renderModalOptions();
+            renderActiveMixers();
+            if (hasVisited) {
+                modal.classList.add('hidden');
+            }
+        }
+
+        // 미리듣기 정지
+        function stopPreview() {
+            if (previewNode) {
+                try { previewNode.source.stop(); } catch (e) {}
+                previewNode = null;
+            }
+        }
+
+        // 모달에서 사운드 2초 미리듣기
+        function playPreview(preset, e) {
+            e.stopPropagation(); // 카드 선택 토글 방지
+            stopPreview();
+
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+
+            const tempGain = audioCtx.createGain();
+            tempGain.gain.value = 0.4;
+            tempGain.connect(audioCtx.destination);
+
+            previewNode = createNoiseNode(audioCtx, preset, tempGain);
+            showToast(`'${preset.name}' 미리듣기 중 (2초)`);
+
+            setTimeout(() => {
+                stopPreview();
+            }, 2000);
+        }
+
+        // 모달 사운드 옵션 렌더링 (14종)
+        function renderModalOptions() {
+            soundGrid.innerHTML = '';
+            SOUND_PRESETS.forEach(sound => {
+                const isSelected = selectedSoundIds.includes(sound.id);
+                const card = document.createElement('div');
+                card.className = `sound-card p-3 rounded-xl border border-slate-700/80 bg-slate-800/40 hover:bg-slate-800 transition cursor-pointer flex items-center justify-between gap-2 ${isSelected ? 'selected' : ''}`;
+                card.innerHTML = `
+                    <div class="flex items-center gap-3 overflow-hidden">
+                        <span class="text-2xl shrink-0">${sound.icon}</span>
+                        <div class="truncate">
+                            <div class="text-sm font-semibold text-white truncate">${sound.name}</div>
+                            <div class="text-[11px] text-slate-400 truncate">${sound.desc}</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <button type="button" class="preview-btn p-1.5 rounded-lg bg-slate-700/70 hover:bg-sky-500 hover:text-slate-950 text-slate-300 transition" title="소리 미리듣기">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"></path></svg>
+                        </button>
+                        <span class="w-5 h-5 rounded-full border ${isSelected ? 'bg-sky-400 border-sky-400' : 'border-slate-500'} flex items-center justify-center">
+                            ${isSelected ? '<svg class="w-3 h-3 text-slate-950" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"></path></svg>' : ''}
+                        </span>
+                    </div>
+                `;
+                card.querySelector('.preview-btn').addEventListener('click', (e) => playPreview(sound, e));
+                card.addEventListener('click', () => toggleSoundSelection(sound.id));
+                soundGrid.appendChild(card);
+            });
+            selectionCountText.textContent = `선택됨: ${selectedSoundIds.length} / 3개`;
+        }
+
+        // 추천 프리셋 콤비네이션 적용 이벤트
+        document.querySelectorAll('.preset-combo-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const combo = btn.dataset.combo;
+                if (combo === 'study') {
+                    selectedSoundIds = ['rain', 'white', 'library'];
+                    soundVolumes['rain'] = 0.6; soundVolumes['white'] = 0.35; soundVolumes['library'] = 0.5;
+                } else if (combo === 'baby') {
+                    selectedSoundIds = ['pink', 'brown', 'waves'];
+                    soundVolumes['pink'] = 0.6; soundVolumes['brown'] = 0.6; soundVolumes['waves'] = 0.5;
+                } else if (combo === 'cafe') {
+                    selectedSoundIds = ['cafe', 'rain', 'fire'];
+                    soundVolumes['cafe'] = 0.6; soundVolumes['rain'] = 0.5; soundVolumes['fire'] = 0.4;
+                } else if (combo === 'train') {
+                    selectedSoundIds = ['train', 'airplane'];
+                    soundVolumes['train'] = 0.65; soundVolumes['airplane'] = 0.6;
+                } else if (combo === 'forest') {
+                    selectedSoundIds = ['forest', 'stream', 'pink'];
+                    soundVolumes['forest'] = 0.6; soundVolumes['stream'] = 0.6; soundVolumes['pink'] = 0.4;
+                } else if (combo === 'heavy') {
+                    selectedSoundIds = ['heavy_rain', 'white', 'fan'];
+                    soundVolumes['heavy_rain'] = 0.75; soundVolumes['white'] = 0.4; soundVolumes['fan'] = 0.5;
+                }
+                renderModalOptions();
+                showToast('추천 콤비네이션이 적용되었습니다!');
+            });
+        });
+
+        function toggleSoundSelection(id) {
+            if (selectedSoundIds.includes(id)) {
+                if (selectedSoundIds.length === 1) {
+                    showToast('최소 1개 이상의 사운드는 선택해야 합니다.');
+                    return;
+                }
+                selectedSoundIds = selectedSoundIds.filter(item => item !== id);
+            } else {
+                if (selectedSoundIds.length >= 3) {
+                    showToast('최대 3개까지만 동시에 조합할 수 있습니다.');
+                    return;
+                }
+                selectedSoundIds.push(id);
+                if (!soundVolumes[id]) {
+                    const preset = SOUND_PRESETS.find(s => s.id === id);
+                    soundVolumes[id] = preset ? preset.defaultVol : 0.5;
+                }
+            }
+            renderModalOptions();
+        }
+
+        function renderActiveMixers() {
+            activeMixersContainer.innerHTML = '';
+            selectedSoundIds.forEach(id => {
+                const preset = SOUND_PRESETS.find(s => s.id === id);
+                if (!preset) return;
+                const vol = soundVolumes[id] !== undefined ? soundVolumes[id] : preset.defaultVol;
+
+                const row = document.createElement('div');
+                row.className = 'bg-slate-950/70 px-4 py-3 rounded-xl border border-slate-800/80 flex items-center gap-4';
+                row.innerHTML = `
+                    <div class="flex items-center gap-2.5 w-44 shrink-0">
+                        <span class="text-xl">${preset.icon}</span>
+                        <span class="text-xs font-semibold text-slate-200 truncate">${preset.name}</span>
+                    </div>
+                    <input type="range" min="0" max="100" value="${Math.round(vol * 100)}" data-id="${id}" class="mixer-slider flex-1">
+                    <span id="vol-text-${id}" class="text-xs text-sky-400 font-bold w-9 text-right">${Math.round(vol * 100)}%</span>
+                `;
+                activeMixersContainer.appendChild(row);
+            });
+
+            document.querySelectorAll('.mixer-slider').forEach(slider => {
+                slider.addEventListener('input', (e) => {
+                    const id = e.target.dataset.id;
+                    const newVol = parseInt(e.target.value) / 100;
+                    soundVolumes[id] = newVol;
+                    document.getElementById(`vol-text-${id}`).textContent = `${e.target.value}%`;
+                    localStorage.setItem('ambient_sound_volumes', JSON.stringify(soundVolumes));
+
+                    if (activeSoundNodes[id] && audioCtx) {
+                        activeSoundNodes[id].gainNode.gain.setTargetAtTime(newVol, audioCtx.currentTime, 0.05);
+                    }
+                });
+            });
+        }
+
+        // 노이즈 오디오 노드 생성기
+        function createNoiseNode(ctx, preset, destinationNode) {
+            const bufferSize = ctx.sampleRate * 3;
+            const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+            const data = buffer.getChannelData(0);
+
+            if (preset.type === 'white') {
+                for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+            } else if (preset.type === 'pink') {
+                let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+                for (let i = 0; i < bufferSize; i++) {
+                    const white = Math.random() * 2 - 1;
+                    b0 = 0.99886 * b0 + white * 0.0555179;
+                    b1 = 0.99332 * b1 + white * 0.0750759;
+                    b2 = 0.96900 * b2 + white * 0.1538520;
+                    b3 = 0.86650 * b3 + white * 0.3104856;
+                    b4 = 0.55000 * b4 + white * 0.5329522;
+                    b5 = -0.7616 * b5 - white * 0.0168980;
+                    data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.08;
+                    b6 = white * 0.115926;
+                }
+            } else if (preset.type === 'brown') {
+                let lastOut = 0.0;
+                for (let i = 0; i < bufferSize; i++) {
+                    const white = Math.random() * 2 - 1;
+                    data[i] = (lastOut + (0.02 * white)) / 1.02;
+                    lastOut = data[i];
+                    data[i] *= 1.8;
+                }
+            } else if (preset.type === 'crackle') {
+                let lastOut = 0.0;
+                for (let i = 0; i < bufferSize; i++) {
+                    const white = Math.random() * 2 - 1;
+                    lastOut = (lastOut + (0.02 * white)) / 1.02;
+                    let crackle = Math.random() > 0.9985 ? (Math.random() * 1.5 - 0.75) : 0;
+                    data[i] = (lastOut * 1.2) + crackle;
+                }
+            }
+
+            const source = ctx.createBufferSource();
+            source.buffer = buffer;
+            source.loop = true;
+
+            const filter = ctx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.value = preset.filterFreq || 1000;
+
+            const gainNode = ctx.createGain();
+            gainNode.gain.value = soundVolumes[preset.id] !== undefined ? soundVolumes[preset.id] : preset.defaultVol;
+
+            source.connect(filter);
+            filter.connect(gainNode);
+            gainNode.connect(destinationNode);
+
+            if (preset.lfo) {
+                const lfo = ctx.createOscillator();
+                lfo.frequency.value = preset.lfoFreq || 0.12;
+                const lfoGain = ctx.createGain();
+                lfoGain.gain.value = 0.25;
+                lfo.connect(lfoGain);
+                lfoGain.connect(gainNode.gain);
+                lfo.start();
+            }
+
+            source.start();
+            return { source, gainNode };
+        }
+
+        function rebuildAudioSources() {
+            if (!audioCtx || !isRunning) return;
+            Object.values(activeSoundNodes).forEach(node => {
+                try { node.source.stop(); } catch (e) {}
+            });
+            activeSoundNodes = {};
+
+            selectedSoundIds.forEach(id => {
+                const preset = SOUND_PRESETS.find(s => s.id === id);
+                if (preset) {
+                    activeSoundNodes[id] = createNoiseNode(audioCtx, preset, masterGain);
+                }
+            });
+        }
+
+        async function startShield() {
+            stopPreview();
+            try {
+                micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+                if (!audioCtx) {
+                    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                }
+                if (audioCtx.state === 'suspended') {
+                    await audioCtx.resume();
+                }
+
+                const micSource = audioCtx.createMediaStreamSource(micStream);
+                analyser = audioCtx.createAnalyser();
+                analyser.fftSize = 256;
+                micSource.connect(analyser);
+
+                masterGain = audioCtx.createGain();
+                masterGain.gain.value = baseMasterVolume;
+                masterGain.connect(audioCtx.destination);
+
+                isRunning = true;
+                rebuildAudioSources();
+
+                toggleBtn.classList.remove('bg-sky-500', 'hover:bg-sky-400', 'text-slate-950');
+                toggleBtn.classList.add('bg-rose-500', 'hover:bg-rose-400', 'text-white');
+                toggleText.textContent = '소음 방어 중지하기';
+
+                processAudioLoop();
+            } catch (err) {
+                console.error(err);
+                showToast('마이크 권한을 허용해야 주변 소음 감지가 작동합니다.');
+            }
+        }
+
+        function stopShield() {
+            isRunning = false;
+            if (animationFrameId) cancelAnimationFrame(animationFrameId);
+            if (micStream) micStream.getTracks().forEach(track => track.stop());
+            Object.values(activeSoundNodes).forEach(node => {
+                try { node.source.stop(); } catch (e) {}
+            });
+            activeSoundNodes = {};
+
+            // UI 초기화
+            mainStatusCard.classList.remove('shield-active-glow', 'shield-calm-glow');
+            statePill.className = 'px-3.5 py-1 rounded-full text-xs font-bold bg-slate-800 text-slate-400 mb-3';
+            statePill.textContent = '⏸️ 대기 중 (버튼을 눌러 시작하세요)';
+            stateHeadline.textContent = '지금은 소음 감지가 꺼져 있습니다';
+            stateSubtext.textContent = '시작하면 마이크가 주변 소음 크기만 0.1초마다 측정해 빗소리 볼륨을 자동 조절합니다.';
+            
+            toggleBtn.classList.add('bg-sky-500', 'hover:bg-sky-400', 'text-slate-950');
+            toggleBtn.classList.remove('bg-rose-500', 'hover:bg-rose-400', 'text-white');
+            toggleText.textContent = '소음 방어 시작하기';
+            
+            dbStatusText.textContent = '측정 전';
+            dbStatusText.className = 'font-bold text-slate-500';
+            dbBarEl.style.width = '0%';
+            currentVolDisplay.textContent = `${Math.round(baseMasterVolume * 100)}%`;
+            boostBadge.classList.add('hidden');
+        }
+
+        // 실시간 소음 분석 및 직관적 UI 업데이트 루프
+        function processAudioLoop() {
+            if (!isRunning || !analyser) return;
+
+            const bufferLength = analyser.frequencyBinCount;
+            const dataArray = new Uint8Array(bufferLength);
+            analyser.getByteFrequencyData(dataArray);
+
+            let sum = 0;
+            for (let i = 0; i < bufferLength; i++) sum += dataArray[i];
+            const average = sum / bufferLength;
+            const currentDb = Math.min(100, Math.round((average / 128) * 100));
+
+            // 임계값 초과 여부 판단
+            const isNoisy = currentDb > thresholdDb;
+            let targetVolume = baseMasterVolume;
+
+            if (isNoisy) {
+                const excess = currentDb - thresholdDb;
+                const boostAmount = Math.min(0.65, (excess / 45) * 0.65);
+                targetVolume = Math.min(1.0, baseMasterVolume + boostAmount);
+            }
+
+            // 부드러운 전환 (Attack은 빠르게, Release는 천천히)
+            const smoothingFactor = targetVolume > currentDynamicVolume ? 0.18 : 0.035;
+            currentDynamicVolume += (targetVolume - currentDynamicVolume) * smoothingFactor;
+
+            if (masterGain && audioCtx) {
+                masterGain.gain.setTargetAtTime(currentDynamicVolume, audioCtx.currentTime, 0.05);
+            }
+
+            // 직관적인 1차원 상태 UI 업데이트
+            const currentVolPercent = Math.round(currentDynamicVolume * 100);
+            const baseVolPercent = Math.round(baseMasterVolume * 100);
+            const isBoosting = currentVolPercent > baseVolPercent + 3;
+
+            currentVolDisplay.textContent = `${currentVolPercent}%`;
+            dbBarEl.style.width = `${currentDb}%`;
+
+            if (isBoosting) {
+                // 소음 방어 작동 중 상태!
+                mainStatusCard.classList.add('shield-active-glow');
+                mainStatusCard.classList.remove('shield-calm-glow');
+                statePill.className = 'px-3.5 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 mb-3 animate-pulse';
+                statePill.textContent = '🛡️ 소음 감지됨! 자동 방어 작동 중';
+                stateHeadline.textContent = '주변이 시끄러워 볼륨을 키웠습니다';
+                stateSubtext.textContent = '방해되는 소음을 백색소음으로 덮어주는 중입니다. 조용해지면 다시 줄어듭니다.';
+                
+                dbBarEl.className = 'h-full bg-amber-400 transition-all duration-75';
+                dbStatusText.textContent = `기준 초과! (${currentDb} / 기준 ${thresholdDb})`;
+                dbStatusText.className = 'font-bold text-amber-400';
+                boostBadge.classList.remove('hidden');
+            } else {
+                // 평온한 상태
+                mainStatusCard.classList.add('shield-calm-glow');
+                mainStatusCard.classList.remove('shield-active-glow');
+                statePill.className = 'px-3.5 py-1 rounded-full text-xs font-bold bg-sky-500/20 text-sky-300 mb-3';
+                statePill.textContent = '🌿 주변이 조용합니다 (평온 모드)';
+                stateHeadline.textContent = '쾌적한 기본 볼륨을 유지하고 있습니다';
+                stateSubtext.textContent = '키보드 타자 소리나 말소리가 기준선을 넘으면 즉시 볼륨을 높여줍니다.';
+
+                dbBarEl.className = 'h-full bg-sky-400 transition-all duration-75';
+                dbStatusText.textContent = `안정적 (${currentDb} / 기준 ${thresholdDb})`;
+                dbStatusText.className = 'font-bold text-sky-400';
+                boostBadge.classList.add('hidden');
+            }
+
+            animationFrameId = requestAnimationFrame(processAudioLoop);
+        }
+
+        // 이벤트 리스너
+        toggleBtn.addEventListener('click', () => {
+            if (isRunning) stopShield();
+            else startShield();
+        });
+
+        document.getElementById('open-modal-btn').addEventListener('click', () => {
+            renderModalOptions();
+            modal.classList.remove('hidden');
+        });
+
+        document.getElementById('save-preferences-btn').addEventListener('click', () => {
+            stopPreview();
+            localStorage.setItem('ambient_selected_sounds', JSON.stringify(selectedSoundIds));
+            localStorage.setItem('ambient_sound_volumes', JSON.stringify(soundVolumes));
+            localStorage.setItem('ambient_has_visited', 'true');
+            modal.classList.add('hidden');
+            renderActiveMixers();
+            rebuildAudioSources();
+            showToast('선택한 사운드 조합이 저장되었습니다.');
+        });
+
+        sensitivitySlider.addEventListener('input', (e) => {
+            thresholdDb = parseInt(e.target.value);
+            thresholdMarker.style.left = `${thresholdDb}%`;
+            if (thresholdDb <= 22) sensitivityLabel.textContent = '매우 민감 (작은 소리)';
+            else if (thresholdDb <= 35) sensitivityLabel.textContent = '타자/대화 반응';
+            else if (thresholdDb <= 52) sensitivityLabel.textContent = '보통 (일반 소음)';
+            else sensitivityLabel.textContent = '둔감 (큰 소음만)';
+        });
+
+        masterVolSlider.addEventListener('input', (e) => {
+            baseMasterVolume = parseInt(e.target.value) / 100;
+            masterVolLabel.textContent = `${e.target.value}%`;
+            if (!isRunning) {
+                currentVolDisplay.textContent = `${e.target.value}%`;
+            }
+        });
+
+        initUI();
+    </script>
+</body>
+</html>
