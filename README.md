@@ -1,4 +1,6 @@
 # AmbientShield
+<img width="1072" height="863" alt="스크린샷 2026-12-05 1" src="https://github.com/user-attachments/assets/ca62013f-d7a4-4c28-a49f-0532e3598384" />
+<img width="922" height="871" alt="스크린샷 2026-12-05 2" src="https://github.com/user-attachments/assets/c4c2e78b-4478-4a3e-9f6b-0969a47c4072" />
 
 AmbientShield blocks out distracting background noise—like keyboard typing, nearby conversations, and sudden sounds—using smart ambient soundscapes.
 
